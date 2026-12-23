@@ -1,0 +1,576 @@
+import java.awt.*;
+import java.awt.event.*;
+import java.sql.*;
+import java.text.NumberFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.Locale;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
+import javax.swing.plaf.basic.BasicButtonUI;
+
+/** Giao dien quan ly sinh vien: tong quan, sinh vien, lop hoc va thong ke. */
+public class StudentManagerFrame extends JFrame {
+    private static final Color SIDEBAR = new Color(31, 48, 78);
+    private static final Color SIDEBAR_LIGHT = new Color(43, 64, 100);
+    private static final Color BLUE = new Color(48, 105, 190);
+    private static final Color ACCENT = new Color(91, 151, 224);
+    private static final Color BG = new Color(245, 247, 251);
+    private static final Color TEXT = new Color(40, 49, 63);
+    private static final Color MUTED = new Color(119, 130, 147);
+    private static final Font FONT = new Font("Segoe UI", Font.PLAIN, 13);
+
+    private final CardLayout cards = new CardLayout();
+    private final JPanel pageHost = new JPanel(cards);
+    private JTable studentTable, classTable, recentTable, reportTable;
+    private DefaultTableModel studentModel, classModel, recentModel, reportModel;
+    private JTextField studentSearch;
+    private JLabel statStudents, statAverage, statHighest, statLowest, statusLabel;
+    private JButton activeNavButton;
+    private final NumberFormat number = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
+
+    public StudentManagerFrame() {
+        super("Student Manager | Quản lý sinh viên");
+        setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override public void windowClosing(WindowEvent e) {
+                if (JOptionPane.showConfirmDialog(StudentManagerFrame.this,
+                    "Bạn có chắc muốn thoát ứng dụng?", "Xác nhận thoát",
+                    JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) dispose();
+            }
+        });
+        setMinimumSize(new Dimension(1080, 700));
+        setSize(1240, 790);
+        setLocationRelativeTo(null);
+        getContentPane().setBackground(BG);
+        setLayout(new BorderLayout());
+        add(buildSidebar(), BorderLayout.WEST);
+        pageHost.setBackground(BG);
+        pageHost.add(buildDashboard(), "dashboard");
+        pageHost.add(buildStudents(), "students");
+        pageHost.add(buildClasses(), "classes");
+        pageHost.add(buildReports(), "reports");
+        add(pageHost, BorderLayout.CENTER);
+        statusLabel = new JLabel("  Dữ liệu SQLite sẵn sàng.");
+        statusLabel.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        statusLabel.setForeground(MUTED);
+        statusLabel.setBorder(new EmptyBorder(4, 12, 7, 12));
+        add(statusLabel, BorderLayout.SOUTH);
+        refreshAll();
+    }
+
+    private JPanel buildSidebar() {
+        JPanel root = new JPanel(new BorderLayout(0, 0));
+        root.setPreferredSize(new Dimension(245, 0));
+        root.setBackground(SIDEBAR);
+        root.setBorder(new EmptyBorder(22, 16, 18, 16));
+
+        JPanel brand = new JPanel(new BorderLayout(0, 12));
+        brand.setOpaque(false);
+        JLabel logo = new JLabel("🎓", SwingConstants.CENTER);
+        logo.setOpaque(true);
+        logo.setBackground(new Color(64, 111, 178));
+        logo.setForeground(Color.WHITE);
+        logo.setFont(new Font("Segoe UI Emoji", Font.BOLD, 31));
+        logo.setPreferredSize(new Dimension(58, 58));
+        brand.add(logo, BorderLayout.NORTH);
+        JPanel labels = new JPanel(new GridLayout(2, 1, 0, 4));
+        labels.setOpaque(false);
+        JLabel name = new JLabel("STUDENT MANAGER");
+        name.setForeground(Color.WHITE);
+        name.setFont(new Font("Segoe UI", Font.BOLD, 18));
+        JLabel sub = new JLabel("HỆ THỐNG QUẢN LÝ SINH VIÊN");
+        sub.setForeground(new Color(190, 207, 231));
+        sub.setFont(new Font("Segoe UI", Font.PLAIN, 9));
+        labels.add(name); labels.add(sub);
+        brand.add(labels, BorderLayout.CENTER);
+
+        JPanel nav = new JPanel();
+        nav.setLayout(new BoxLayout(nav, BoxLayout.Y_AXIS));
+        nav.setOpaque(false);
+        nav.setBorder(new EmptyBorder(28, 0, 8, 0));
+        nav.add(navButton("▦", "Tổng quan", "Thống kê tình hình học tập", "dashboard"));
+        nav.add(Box.createVerticalStrut(9));
+        nav.add(navButton("♙", "Quản lý sinh viên", "Thêm, sửa, xóa và tìm kiếm", "students"));
+        nav.add(Box.createVerticalStrut(9));
+        nav.add(navButton("▤", "Quản lý lớp học", "Danh sách và thông tin lớp", "classes"));
+        nav.add(Box.createVerticalStrut(9));
+        nav.add(navButton("▥", "Thống kê kết quả", "Điểm trung bình và xếp loại", "reports"));
+        nav.add(Box.createVerticalGlue());
+        nav.add(infoCard());
+
+        JPanel bottom = new JPanel(new BorderLayout(0, 8));
+        bottom.setOpaque(false);
+        JButton exit = new JButton("Thoát ứng dụng");
+        exit.setUI(new BasicButtonUI());
+        exit.setHorizontalAlignment(SwingConstants.LEFT);
+        exit.setForeground(new Color(228, 237, 249));
+        exit.setFont(FONT);
+        exit.setBorder(new EmptyBorder(9, 3, 9, 3));
+        exit.setContentAreaFilled(false);
+        exit.setFocusPainted(false);
+        exit.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        exit.addActionListener(e -> dispatchEvent(new WindowEvent(this, WindowEvent.WINDOW_CLOSING)));
+        JLabel version = new JLabel("PHIÊN BẢN 1.0  •  JAVA SWING + SQLITE");
+        version.setForeground(new Color(166, 187, 216));
+        version.setFont(new Font("Segoe UI", Font.PLAIN, 9));
+        bottom.add(exit, BorderLayout.NORTH);
+        bottom.add(version, BorderLayout.SOUTH);
+
+        root.add(brand, BorderLayout.NORTH);
+        root.add(nav, BorderLayout.CENTER);
+        root.add(bottom, BorderLayout.SOUTH);
+        return root;
+    }
+
+    private JButton navButton(String icon, String title, String desc, String page) {
+        String html = "<html><div style='width:175px'><span style='font-size:16pt;color:#CFE3FF'>" + icon +
+            "</span>&nbsp;&nbsp;<b>" + title + "</b><br><span style='font-size:9pt;color:#C3D1E5'>" + desc + "</span></div></html>";
+        JButton b = new JButton(html);
+        b.setUI(new BasicButtonUI());
+        b.setHorizontalAlignment(SwingConstants.LEFT);
+        b.setVerticalAlignment(SwingConstants.CENTER);
+        b.setFont(FONT);
+        b.setForeground(new Color(247, 250, 255));
+        b.setBackground(SIDEBAR_LIGHT);
+        b.setOpaque(true);
+        b.setContentAreaFilled(true);
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(62, 83, 119)), new EmptyBorder(8, 10, 8, 6)));
+        b.setPreferredSize(new Dimension(210, 62));
+        b.setMinimumSize(new Dimension(200, 62));
+        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 62));
+        b.setAlignmentX(Component.LEFT_ALIGNMENT);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.addActionListener(e -> {
+            cards.show(pageHost, page);
+            setActiveNavButton(b);
+            if ("dashboard".equals(page)) refreshDashboard();
+            if ("students".equals(page)) refreshStudents();
+            if ("classes".equals(page)) refreshClasses();
+            if ("reports".equals(page)) refreshReports();
+        });
+        if (activeNavButton == null) {
+            activeNavButton = b;
+            b.setBackground(new Color(48, 91, 151));
+            b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ACCENT), new EmptyBorder(8, 10, 8, 6)));
+        }
+        return b;
+    }
+
+    private void setActiveNavButton(JButton selected) {
+        if (activeNavButton != null) {
+            activeNavButton.setBackground(SIDEBAR_LIGHT);
+            activeNavButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(62, 83, 119)), new EmptyBorder(8, 10, 8, 6)));
+        }
+        activeNavButton = selected;
+        activeNavButton.setBackground(new Color(48, 91, 151));
+        activeNavButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ACCENT), new EmptyBorder(8, 10, 8, 6)));
+    }
+
+    private JPanel infoCard() {
+        JPanel card = new JPanel(new BorderLayout(8, 5));
+        card.setBackground(new Color(42, 62, 95));
+        card.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(72, 99, 139)), new EmptyBorder(10, 10, 10, 10)));
+        card.setPreferredSize(new Dimension(210, 112));
+        card.setMinimumSize(new Dimension(200, 112));
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 112));
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel cap = new JLabel("📚", SwingConstants.CENTER);
+        cap.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 29));
+        cap.setPreferredSize(new Dimension(42, 42));
+        card.add(cap, BorderLayout.WEST);
+        JPanel copy = new JPanel(new GridLayout(0, 1, 0, 4));
+        copy.setOpaque(false);
+        JLabel title = new JLabel("GÓC HỌC TẬP");
+        title.setForeground(new Color(216, 232, 255));
+        title.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        JLabel line1 = new JLabel("Học tập tốt – tương lai sáng");
+        line1.setForeground(Color.WHITE);
+        line1.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        JLabel line2 = new JLabel("Dữ liệu được lưu an toàn.");
+        line2.setForeground(new Color(190, 207, 231));
+        line2.setFont(new Font("Segoe UI", Font.PLAIN, 9));
+        copy.add(title); copy.add(line1); copy.add(line2);
+        card.add(copy, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel page() {
+        JPanel p = new JPanel(new BorderLayout(0, 18));
+        p.setBackground(BG);
+        p.setBorder(new EmptyBorder(28, 30, 18, 30));
+        return p;
+    }
+
+    private JPanel header(String title, String subtitle) {
+        JPanel p = new JPanel(new BorderLayout(15, 0));
+        p.setOpaque(false);
+        JPanel labels = new JPanel(new GridLayout(0, 1, 0, 5));
+        labels.setOpaque(false);
+        JLabel h = new JLabel(title);
+        h.setFont(new Font("Segoe UI", Font.BOLD, 25));
+        h.setForeground(TEXT);
+        JLabel s = new JLabel(subtitle);
+        s.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        s.setForeground(MUTED);
+        labels.add(h); labels.add(s);
+        JLabel status = new JLabel("●  HỆ THỐNG ĐANG HOẠT ĐỘNG", SwingConstants.CENTER);
+        status.setOpaque(true);
+        status.setBackground(new Color(225, 242, 232));
+        status.setForeground(new Color(43, 125, 78));
+        status.setFont(new Font("Segoe UI", Font.BOLD, 10));
+        status.setBorder(new EmptyBorder(10, 12, 10, 12));
+        p.add(labels, BorderLayout.CENTER);
+        p.add(status, BorderLayout.EAST);
+        return p;
+    }
+
+    private JPanel buildDashboard() {
+        JPanel root = page();
+        root.add(header("Tổng quan quản lý sinh viên", "Theo dõi sĩ số, kết quả học tập và tình hình sinh viên."), BorderLayout.NORTH);
+        JPanel body = new JPanel(new BorderLayout(0, 17)); body.setOpaque(false);
+        JPanel stats = new JPanel(new GridLayout(1, 4, 13, 0)); stats.setOpaque(false);
+        statStudents = new JLabel("0"); statAverage = new JLabel("0.00"); statHighest = new JLabel("0.00"); statLowest = new JLabel("0.00");
+        stats.add(statCard("TỔNG SINH VIÊN", statStudents, "Số lượng trong danh sách", new Color(54, 105, 187)));
+        stats.add(statCard("ĐIỂM TRUNG BÌNH", statAverage, "Điểm trung bình toàn trường", new Color(48, 139, 104)));
+        stats.add(statCard("ĐIỂM CAO NHẤT", statHighest, "Kết quả cao nhất", new Color(190, 128, 55)));
+        stats.add(statCard("ĐIỂM THẤP NHẤT", statLowest, "Kết quả thấp nhất", new Color(125, 91, 166)));
+        body.add(stats, BorderLayout.NORTH);
+
+        JPanel recent = panelCard("Danh sách sinh viên gần đây", "Các hồ sơ mới nhất trong hệ thống");
+        recent.setLayout(new BorderLayout(0, 10));
+        recentModel = model("STT", "Mã sinh viên", "Họ và tên", "Giới tính", "Lớp", "Điểm TB", "Xếp loại");
+        recentTable = createTable(recentModel);
+        recent.add(new JScrollPane(recentTable), BorderLayout.CENTER);
+        JButton go = primaryButton("Mở quản lý sinh viên");
+        go.addActionListener(e -> showPage("students"));
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); actions.setOpaque(false); actions.add(go);
+        recent.add(actions, BorderLayout.SOUTH);
+        body.add(recent, BorderLayout.CENTER);
+        root.add(body, BorderLayout.CENTER);
+        return root;
+    }
+
+    private JPanel statCard(String title, JLabel value, String note, Color color) {
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.setBackground(Color.WHITE);
+        p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(226, 231, 239)), new EmptyBorder(14, 15, 13, 15)));
+        JLabel t = new JLabel(title); t.setFont(new Font("Segoe UI", Font.BOLD, 10)); t.setForeground(MUTED);
+        value.setFont(new Font("Segoe UI", Font.BOLD, 25)); value.setForeground(color);
+        JLabel n = new JLabel(note); n.setFont(new Font("Segoe UI", Font.PLAIN, 10)); n.setForeground(MUTED);
+        JPanel mid = new JPanel(new BorderLayout()); mid.setOpaque(false); mid.add(value, BorderLayout.CENTER);
+        p.add(t, BorderLayout.NORTH); p.add(mid, BorderLayout.CENTER); p.add(n, BorderLayout.SOUTH);
+        return p;
+    }
+
+    private JPanel buildStudents() {
+        JPanel root = page();
+        root.add(header("Quản lý sinh viên", "Thêm mới, chỉnh sửa, xóa, tìm kiếm và cập nhật thông tin sinh viên."), BorderLayout.NORTH);
+        JPanel body = panelCard("Danh sách sinh viên", "Quản lý hồ sơ và kết quả học tập");
+        body.setLayout(new BorderLayout(0, 12));
+        JPanel tools = new JPanel(new BorderLayout(8, 0)); tools.setOpaque(false);
+        studentSearch = new JTextField();
+        studentSearch.setFont(FONT); studentSearch.setPreferredSize(new Dimension(200, 38));
+        studentSearch.setToolTipText("Nhập mã sinh viên, họ tên hoặc lớp để tìm kiếm");
+        JButton search = secondaryButton("Tìm kiếm"); search.addActionListener(e -> refreshStudents());
+        JButton reset = secondaryButton("Làm mới"); reset.addActionListener(e -> { studentSearch.setText(""); refreshStudents(); });
+        JButton add = primaryButton("＋ Thêm mới"); add.addActionListener(e -> studentDialog(null));
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 7, 0)); right.setOpaque(false);
+        right.add(search); right.add(reset); right.add(add);
+        tools.add(studentSearch, BorderLayout.CENTER); tools.add(right, BorderLayout.EAST);
+        body.add(tools, BorderLayout.NORTH);
+        studentModel = model("ID", "MÃ SINH VIÊN", "HỌ VÀ TÊN", "GIỚI TÍNH", "NGÀY SINH", "LỚP", "ĐIỂM TB", "XẾP LOẠI");
+        studentTable = createTable(studentModel);
+        body.add(new JScrollPane(studentTable), BorderLayout.CENTER);
+        JPanel bottom = new JPanel(new BorderLayout()); bottom.setOpaque(false);
+        JLabel hint = new JLabel("Chọn một sinh viên để thực hiện thao tác."); hint.setForeground(MUTED); hint.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 7, 0)); actions.setOpaque(false);
+        JButton edit = secondaryButton("Sửa thông tin"); edit.addActionListener(e -> editSelectedStudent());
+        JButton del = dangerButton("Xóa sinh viên"); del.addActionListener(e -> deleteSelectedStudent());
+        JButton sort = secondaryButton("Sắp xếp điểm ↓"); sort.addActionListener(e -> sortStudentsByScore());
+        actions.add(sort); actions.add(edit); actions.add(del);
+        bottom.add(hint, BorderLayout.WEST); bottom.add(actions, BorderLayout.EAST);
+        body.add(bottom, BorderLayout.SOUTH);
+        root.add(body, BorderLayout.CENTER);
+        return root;
+    }
+
+    private JPanel buildClasses() {
+        JPanel root = page();
+        root.add(header("Quản lý lớp học", "Quản lý mã lớp, tên lớp và khoa/bộ môn."), BorderLayout.NORTH);
+        JPanel body = panelCard("Danh sách lớp học", "Mỗi lớp có thể quản lý nhiều sinh viên");
+        body.setLayout(new BorderLayout(0, 12));
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 7, 0)); tools.setOpaque(false);
+        JButton add = primaryButton("＋ Thêm lớp"); add.addActionListener(e -> classDialog(null));
+        JButton edit = secondaryButton("Sửa lớp"); edit.addActionListener(e -> editSelectedClass());
+        JButton del = dangerButton("Xóa lớp"); del.addActionListener(e -> deleteSelectedClass());
+        JButton refresh = secondaryButton("Làm mới"); refresh.addActionListener(e -> refreshClasses());
+        tools.add(refresh); tools.add(add); tools.add(edit); tools.add(del);
+        body.add(tools, BorderLayout.NORTH);
+        classModel = model("ID", "MÃ LỚP", "TÊN LỚP", "KHOA / BỘ MÔN", "SĨ SỐ");
+        classTable = createTable(classModel);
+        body.add(new JScrollPane(classTable), BorderLayout.CENTER);
+        JLabel hint = new JLabel("Không thể xóa lớp đang có sinh viên. Hãy chuyển sinh viên sang lớp khác trước.");
+        hint.setForeground(MUTED); hint.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        body.add(hint, BorderLayout.SOUTH);
+        root.add(body, BorderLayout.CENTER);
+        return root;
+    }
+
+    private JPanel buildReports() {
+        JPanel root = page();
+        root.add(header("Thống kê kết quả học tập", "Tổng hợp số lượng sinh viên theo lớp và xếp loại học lực."), BorderLayout.NORTH);
+        JPanel body = panelCard("Thống kê theo lớp", "Điểm trung bình và kết quả của từng lớp");
+        body.setLayout(new BorderLayout(0, 12));
+        reportModel = model("MÃ LỚP", "TÊN LỚP", "SĨ SỐ", "ĐIỂM TRUNG BÌNH", "GIỎI", "KHÁ", "TRUNG BÌNH", "YẾU");
+        reportTable = createTable(reportModel);
+        body.add(new JScrollPane(reportTable), BorderLayout.CENTER);
+        JButton refresh = secondaryButton("Cập nhật thống kê"); refresh.addActionListener(e -> refreshReports());
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT)); tools.setOpaque(false); tools.add(refresh);
+        body.add(tools, BorderLayout.SOUTH);
+        root.add(body, BorderLayout.CENTER);
+        return root;
+    }
+
+    private JPanel panelCard(String title, String subtitle) {
+        JPanel p = new JPanel(new BorderLayout(0, 12)); p.setBackground(Color.WHITE);
+        p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(226, 231, 239)), new EmptyBorder(15, 16, 14, 16)));
+        JPanel head = new JPanel(new GridLayout(0, 1, 0, 4)); head.setOpaque(false);
+        JLabel t = new JLabel(title); t.setFont(new Font("Segoe UI", Font.BOLD, 17)); t.setForeground(TEXT);
+        JLabel s = new JLabel(subtitle); s.setFont(new Font("Segoe UI", Font.PLAIN, 11)); s.setForeground(MUTED);
+        head.add(t); head.add(s); p.add(head, BorderLayout.NORTH);
+        return p;
+    }
+
+    private DefaultTableModel model(String... columns) {
+        return new DefaultTableModel(columns, 0) { @Override public boolean isCellEditable(int r, int c) { return false; } };
+    }
+
+    private JTable createTable(DefaultTableModel m) {
+        JTable t = new JTable(m);
+        t.setFont(FONT); t.setRowHeight(34); t.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        t.setGridColor(new Color(232, 236, 243));
+        t.setSelectionBackground(new Color(225, 237, 253));
+        t.setSelectionForeground(TEXT);
+        t.setFillsViewportHeight(true);
+        JTableHeader h = t.getTableHeader();
+        h.setFont(new Font("Segoe UI", Font.BOLD, 10)); h.setForeground(new Color(72, 83, 101));
+        h.setBackground(new Color(241, 244, 249)); h.setPreferredSize(new Dimension(0, 37));
+        t.setAutoCreateRowSorter(true);
+        return t;
+    }
+
+    private JButton primaryButton(String text) {
+        JButton b = new JButton(text); b.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        b.setForeground(Color.WHITE); b.setBackground(BLUE); b.setFocusPainted(false);
+        b.setBorder(new EmptyBorder(9, 14, 9, 14)); b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return b;
+    }
+    private JButton secondaryButton(String text) {
+        JButton b = new JButton(text); b.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        b.setForeground(new Color(62, 81, 108)); b.setBackground(new Color(246, 248, 252));
+        b.setFocusPainted(false); b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(215, 222, 233)), new EmptyBorder(8, 12, 8, 12)));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)); return b;
+    }
+    private JButton dangerButton(String text) {
+        JButton b = secondaryButton(text); b.setForeground(new Color(174, 65, 65)); return b;
+    }
+
+    private void showPage(String page) {
+        cards.show(pageHost, page);
+        if ("students".equals(page)) refreshStudents();
+        else if ("classes".equals(page)) refreshClasses();
+        else if ("reports".equals(page)) refreshReports();
+        else refreshDashboard();
+    }
+
+    private void refreshAll() { refreshDashboard(); refreshStudents(); refreshClasses(); refreshReports(); }
+
+    private void refreshDashboard() {
+        if (statStudents == null) return;
+        String sql = "SELECT COUNT(*), COALESCE(AVG(average_score),0), COALESCE(MAX(average_score),0), COALESCE(MIN(average_score),0) FROM students";
+        try (Connection c = DatabaseManager.getConnection(); Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+            if (r.next()) {
+                statStudents.setText(String.valueOf(r.getInt(1)));
+                statAverage.setText(score(r.getDouble(2)));
+                statHighest.setText(score(r.getDouble(3)));
+                statLowest.setText(score(r.getDouble(4)));
+            }
+            if (recentModel != null) {
+                recentModel.setRowCount(0);
+                String q = "SELECT s.student_code,s.full_name,s.gender,c.class_code,s.average_score FROM students s JOIN classes c ON c.id=s.class_id ORDER BY s.id DESC LIMIT 8";
+                try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(q)) {
+                    int i = 1; while (rs.next()) recentModel.addRow(new Object[]{i++,rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),score(rs.getDouble(5)),ranking(rs.getDouble(5))});
+                }
+            }
+        } catch (Exception e) { showError(e); }
+        updateStatus("Dữ liệu SQLite đã được cập nhật.");
+    }
+
+    private void refreshStudents() {
+        if (studentModel == null) return;
+        studentModel.setRowCount(0);
+        String q = studentSearch == null ? "" : studentSearch.getText().trim();
+        String sql = "SELECT s.id,s.student_code,s.full_name,s.gender,s.birth_date,c.class_code,s.average_score " +
+            "FROM students s JOIN classes c ON c.id=s.class_id " +
+            "WHERE s.student_code LIKE ? OR s.full_name LIKE ? OR c.class_code LIKE ? OR c.class_name LIKE ? ORDER BY s.id DESC";
+        try (Connection c = DatabaseManager.getConnection(); PreparedStatement p = c.prepareStatement(sql)) {
+            for (int i=1;i<=4;i++) p.setString(i, "%" + q + "%");
+            try (ResultSet r = p.executeQuery()) {
+                while (r.next()) {
+                    double sc = r.getDouble(7);
+                    studentModel.addRow(new Object[]{r.getInt(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),score(sc),ranking(sc)});
+                }
+            }
+        } catch (Exception e) { showError(e); }
+    }
+
+    private void refreshClasses() {
+        if (classModel == null) return;
+        classModel.setRowCount(0);
+        String sql = "SELECT c.id,c.class_code,c.class_name,c.department,COUNT(s.id) FROM classes c LEFT JOIN students s ON s.class_id=c.id GROUP BY c.id ORDER BY c.id";
+        try (Connection c = DatabaseManager.getConnection(); Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+            while (r.next()) classModel.addRow(new Object[]{r.getInt(1),r.getString(2),r.getString(3),r.getString(4),r.getInt(5)});
+        } catch (Exception e) { showError(e); }
+    }
+
+    private void refreshReports() {
+        if (reportModel == null) return;
+        reportModel.setRowCount(0);
+        String sql = "SELECT c.class_code,c.class_name,COUNT(s.id),COALESCE(AVG(s.average_score),0)," +
+            "SUM(CASE WHEN s.average_score>=8 THEN 1 ELSE 0 END)," +
+            "SUM(CASE WHEN s.average_score>=6.5 AND s.average_score<8 THEN 1 ELSE 0 END)," +
+            "SUM(CASE WHEN s.average_score>=5 AND s.average_score<6.5 THEN 1 ELSE 0 END)," +
+            "SUM(CASE WHEN s.average_score<5 THEN 1 ELSE 0 END) " +
+            "FROM classes c LEFT JOIN students s ON s.class_id=c.id GROUP BY c.id ORDER BY c.class_code";
+        try (Connection c = DatabaseManager.getConnection(); Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+            while (r.next()) reportModel.addRow(new Object[]{r.getString(1),r.getString(2),r.getInt(3),score(r.getDouble(4)),r.getInt(5),r.getInt(6),r.getInt(7),r.getInt(8)});
+        } catch (Exception e) { showError(e); }
+    }
+
+    private void studentDialog(Integer id) {
+        JTextField code = new JTextField();
+        JTextField name = new JTextField();
+        JComboBox<String> gender = new JComboBox<>(new String[]{"Nam", "Nữ", "Khác"});
+        JTextField birth = new JTextField("2005-01-01");
+        JComboBox<IdChoice> cls = new JComboBox<>();
+        JTextField email = new JTextField();
+        JTextField phone = new JTextField();
+        JTextField address = new JTextField();
+        JSpinner avg = new JSpinner(new SpinnerNumberModel(7.0, 0.0, 10.0, 0.1));
+        try (Connection c = DatabaseManager.getConnection(); Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT id,class_code FROM classes ORDER BY class_code")) {
+            while (r.next()) cls.addItem(new IdChoice(r.getInt(1), r.getString(2)));
+        } catch (Exception e) { showError(e); return; }
+        if (cls.getItemCount() == 0) { JOptionPane.showMessageDialog(this,"Chưa có lớp học. Hãy tạo lớp trước."); return; }
+        if (id != null) {
+            String sql = "SELECT student_code,full_name,gender,birth_date,class_id,email,phone,address,average_score FROM students WHERE id=?";
+            try (Connection c = DatabaseManager.getConnection(); PreparedStatement p = c.prepareStatement(sql)) {
+                p.setInt(1,id); try (ResultSet r = p.executeQuery()) {
+                    if (r.next()) {
+                        code.setText(r.getString(1)); name.setText(r.getString(2)); gender.setSelectedItem(r.getString(3));
+                        birth.setText(r.getString(4)); selectClass(cls,r.getInt(5)); email.setText(nullToEmpty(r.getString(6)));
+                        phone.setText(nullToEmpty(r.getString(7))); address.setText(nullToEmpty(r.getString(8))); avg.setValue(r.getDouble(9));
+                    }
+                }
+            } catch (Exception e) { showError(e); return; }
+        }
+        JPanel form = new JPanel(new GridLayout(0,2,8,7)); form.setPreferredSize(new Dimension(450, 350));
+        form.add(fieldLabel("Mã sinh viên *")); form.add(code);
+        form.add(fieldLabel("Họ và tên *")); form.add(name);
+        form.add(fieldLabel("Giới tính")); form.add(gender);
+        form.add(fieldLabel("Ngày sinh (YYYY-MM-DD) *")); form.add(birth);
+        form.add(fieldLabel("Lớp *")); form.add(cls);
+        form.add(fieldLabel("Email")); form.add(email);
+        form.add(fieldLabel("Số điện thoại")); form.add(phone);
+        form.add(fieldLabel("Địa chỉ")); form.add(address);
+        form.add(fieldLabel("Điểm trung bình (0–10)")); form.add(avg);
+        int ok = JOptionPane.showConfirmDialog(this, form, id == null ? "Thêm sinh viên mới" : "Cập nhật thông tin sinh viên", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (ok != JOptionPane.OK_OPTION) return;
+        try {
+            String studentCode = code.getText().trim(); String fullName = name.getText().trim(); String dob = birth.getText().trim();
+            if (studentCode.isEmpty() || fullName.isEmpty() || dob.isEmpty()) throw new IllegalArgumentException("Mã sinh viên, họ tên và ngày sinh không được để trống.");
+            if (!studentCode.matches("[A-Za-z0-9_-]{2,20}")) throw new IllegalArgumentException("Mã sinh viên chỉ gồm chữ, số, dấu gạch ngang hoặc gạch dưới (2–20 ký tự).");
+            try { LocalDate.parse(dob); } catch (DateTimeParseException ex) { throw new IllegalArgumentException("Ngày sinh không hợp lệ. Hãy nhập theo dạng YYYY-MM-DD, ví dụ 2005-03-15."); }
+            IdChoice selected = (IdChoice) cls.getSelectedItem(); if (selected == null) throw new IllegalArgumentException("Bạn chưa chọn lớp.");
+            double score = ((Number)avg.getValue()).doubleValue();
+            String sql;
+            if (id == null) sql = "INSERT INTO students(student_code,full_name,gender,birth_date,class_id,email,phone,address,average_score) VALUES(?,?,?,?,?,?,?,?,?)";
+            else sql = "UPDATE students SET student_code=?,full_name=?,gender=?,birth_date=?,class_id=?,email=?,phone=?,address=?,average_score=? WHERE id=?";
+            try (Connection c = DatabaseManager.getConnection(); PreparedStatement p = c.prepareStatement(sql)) {
+                p.setString(1,studentCode); p.setString(2,fullName); p.setString(3,(String)gender.getSelectedItem()); p.setString(4,dob);
+                p.setInt(5,selected.id); p.setString(6,emptyToNull(email.getText())); p.setString(7,emptyToNull(phone.getText()));
+                p.setString(8,emptyToNull(address.getText())); p.setDouble(9,score); if (id != null) p.setInt(10,id); p.executeUpdate();
+            }
+            refreshAll(); updateStatus("Đã lưu thông tin sinh viên vào SQLite.");
+        } catch (Exception e) { showError(e); }
+    }
+
+    private void classDialog(Integer id) {
+        JTextField code = new JTextField(); JTextField name = new JTextField(); JTextField department = new JTextField("Công nghệ thông tin");
+        if (id != null) {
+            try (Connection c = DatabaseManager.getConnection(); PreparedStatement p = c.prepareStatement("SELECT class_code,class_name,department FROM classes WHERE id=?")) {
+                p.setInt(1,id); try(ResultSet r=p.executeQuery()){if(r.next()){code.setText(r.getString(1));name.setText(r.getString(2));department.setText(r.getString(3));}}
+            } catch (Exception e) { showError(e); return; }
+        }
+        JPanel f = new JPanel(new GridLayout(0,1,5,5)); f.add(fieldLabel("Mã lớp *")); f.add(code); f.add(fieldLabel("Tên lớp *")); f.add(name); f.add(fieldLabel("Khoa / bộ môn")); f.add(department);
+        int ok = JOptionPane.showConfirmDialog(this,f,id==null?"Thêm lớp mới":"Sửa thông tin lớp",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
+        if(ok!=JOptionPane.OK_OPTION)return;
+        try {
+            String cd=code.getText().trim(), nm=name.getText().trim(), dp=department.getText().trim();
+            if(cd.isEmpty()||nm.isEmpty())throw new IllegalArgumentException("Mã lớp và tên lớp không được để trống.");
+            String sql=id==null?"INSERT INTO classes(class_code,class_name,department) VALUES(?,?,?)":"UPDATE classes SET class_code=?,class_name=?,department=? WHERE id=?";
+            try(Connection c=DatabaseManager.getConnection();PreparedStatement p=c.prepareStatement(sql)){
+                p.setString(1,cd);p.setString(2,nm);p.setString(3,dp);if(id!=null)p.setInt(4,id);p.executeUpdate();
+            }
+            refreshAll();
+        }catch(Exception e){showError(e);}
+    }
+
+    private void editSelectedStudent() { Integer id=selectedId(studentTable); if(id!=null)studentDialog(id); }
+    private void deleteSelectedStudent() {
+        Integer id=selectedId(studentTable); if(id==null)return;
+        if(JOptionPane.showConfirmDialog(this,"Bạn có chắc muốn xóa sinh viên này?","Xác nhận xóa",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;
+        try(Connection c=DatabaseManager.getConnection();PreparedStatement p=c.prepareStatement("DELETE FROM students WHERE id=?")){p.setInt(1,id);p.executeUpdate();refreshAll();}
+        catch(Exception e){showError(e);}
+    }
+    private void editSelectedClass(){Integer id=selectedId(classTable);if(id!=null)classDialog(id);}
+    private void deleteSelectedClass(){
+        Integer id=selectedId(classTable);if(id==null)return;
+        if(JOptionPane.showConfirmDialog(this,"Bạn có chắc muốn xóa lớp này?","Xác nhận xóa",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;
+        try(Connection c=DatabaseManager.getConnection();PreparedStatement p=c.prepareStatement("DELETE FROM classes WHERE id=?")){p.setInt(1,id);p.executeUpdate();refreshAll();}
+        catch(SQLException e){JOptionPane.showMessageDialog(this,"Không thể xóa lớp đang có sinh viên. Hãy chuyển sinh viên sang lớp khác trước.","Không thể xóa lớp",JOptionPane.WARNING_MESSAGE);}
+    }
+    private void sortStudentsByScore(){
+        if(studentTable==null)return;
+        studentTable.getRowSorter().setSortKeys(java.util.Collections.singletonList(new javax.swing.RowSorter.SortKey(6,javax.swing.SortOrder.DESCENDING)));
+    }
+    private Integer selectedId(JTable table){
+        if(table==null)return null;int row=table.getSelectedRow();
+        if(row<0){JOptionPane.showMessageDialog(this,"Vui lòng chọn một dòng trước khi thao tác.");return null;}
+        return Integer.parseInt(String.valueOf(table.getValueAt(row,0)));
+    }
+    private void selectClass(JComboBox<IdChoice> combo,int id){for(int i=0;i<combo.getItemCount();i++)if(combo.getItemAt(i).id==id){combo.setSelectedIndex(i);return;}}
+    private JLabel fieldLabel(String text){JLabel l=new JLabel(text);l.setFont(new Font("Segoe UI",Font.BOLD,12));l.setForeground(TEXT);return l;}
+    private String score(double d){return String.format(Locale.US,"%.2f",d);}
+    private String ranking(double d){if(d>=8)return "Giỏi";if(d>=6.5)return "Khá";if(d>=5)return "Trung bình";return "Yếu";}
+    private String nullToEmpty(String s){return s==null?"":s;}
+    private String emptyToNull(String s){String v=s==null?"":s.trim();return v.isEmpty()?null:v;}
+    private void updateStatus(String text){if(statusLabel!=null)statusLabel.setText(text);}
+    private void showError(Exception e){
+        String msg=e.getMessage()==null?e.toString():e.getMessage();
+        String lower=msg.toLowerCase(Locale.ROOT);
+        if(lower.contains("unique constraint")||lower.contains("constraint failed"))msg="Mã sinh viên hoặc mã lớp đã tồn tại. Vui lòng nhập mã khác.";
+        else if(lower.contains("foreign key constraint"))msg="Dữ liệu đang được sử dụng ở mục khác nên chưa thể xóa.";
+        JOptionPane.showMessageDialog(this,msg,"Có lỗi xảy ra",JOptionPane.ERROR_MESSAGE);
+    }
+    private static class IdChoice {
+        final int id; final String label;
+        IdChoice(int id,String label){this.id=id;this.label=label;}
+        @Override public String toString(){return label;}
+    }
+}
