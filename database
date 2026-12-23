@@ -1,0 +1,87 @@
+import java.io.File;
+import java.sql.*;
+
+/** Quan ly ket noi va khoi tao SQLite cho ung dung quan ly sinh vien. */
+public final class DatabaseManager {
+    private static final String DB_PATH = "data/qlsv.db";
+    private DatabaseManager() {}
+
+    public static Connection getConnection() throws SQLException {
+        try { Class.forName("org.sqlite.JDBC"); }
+        catch (ClassNotFoundException e) {
+            throw new SQLException("Chua tim thay thu vien SQLite JDBC. Hay chay MoUngDung.bat khi co Internet.", e);
+        }
+        File dir = new File("data");
+        if (!dir.exists() && !dir.mkdirs()) throw new SQLException("Khong tao duoc thu muc data.");
+        Connection c = DriverManager.getConnection("jdbc:sqlite:" + DB_PATH);
+        try (Statement st = c.createStatement()) {
+            st.execute("PRAGMA foreign_keys = ON");
+            st.execute("PRAGMA busy_timeout = 5000");
+        }
+        return c;
+    }
+
+    public static void initialize() throws SQLException {
+        try (Connection c = getConnection(); Statement st = c.createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS classes (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, class_code TEXT NOT NULL UNIQUE COLLATE NOCASE, " +
+                "class_name TEXT NOT NULL, department TEXT NOT NULL DEFAULT 'Công nghệ thông tin', " +
+                "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+            st.execute("CREATE TABLE IF NOT EXISTS students (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, student_code TEXT NOT NULL UNIQUE COLLATE NOCASE, " +
+                "full_name TEXT NOT NULL COLLATE NOCASE, gender TEXT NOT NULL CHECK(gender IN ('Nam','Nữ','Khác')), " +
+                "birth_date TEXT NOT NULL, class_id INTEGER NOT NULL, email TEXT, phone TEXT, address TEXT, " +
+                "average_score REAL NOT NULL DEFAULT 0 CHECK(average_score >= 0 AND average_score <= 10), " +
+                "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                "FOREIGN KEY(class_id) REFERENCES classes(id) ON UPDATE CASCADE ON DELETE RESTRICT)");
+            st.execute("CREATE INDEX IF NOT EXISTS idx_students_name ON students(full_name)");
+            st.execute("CREATE INDEX IF NOT EXISTS idx_students_class ON students(class_id)");
+        }
+        seedData();
+    }
+
+    private static void seedData() throws SQLException {
+        try (Connection c = getConnection()) {
+            if (count(c, "classes") == 0) {
+                String sql = "INSERT INTO classes(class_code,class_name,department) VALUES(?,?,?)";
+                Object[][] rows = {{"CNTT1","Công nghệ thông tin 1","Công nghệ thông tin"},
+                    {"CNTT2","Công nghệ thông tin 2","Công nghệ thông tin"},
+                    {"KTPM1","Kỹ thuật phần mềm 1","Công nghệ thông tin"},
+                    {"QTKD1","Quản trị kinh doanh 1","Kinh tế"}};
+                try (PreparedStatement p = c.prepareStatement(sql)) {
+                    for (Object[] r : rows) { p.setString(1,(String)r[0]); p.setString(2,(String)r[1]); p.setString(3,(String)r[2]); p.addBatch(); }
+                    p.executeBatch();
+                }
+            }
+            if (count(c, "students") == 0) {
+                Object[][] rows = {
+                    {"SV001","Nguyễn Văn An","Nam","2005-03-15","CNTT1", "9.10"},
+                    {"SV002","Trần Thị Bình","Nữ","2005-07-22","CNTT1", "7.20"},
+                    {"SV003","Lê Hoàng Nam","Nam","2004-11-09","CNTT2", "6.80"},
+                    {"SV004","Phạm Minh Anh","Nữ","2005-01-18","KTPM1", "8.50"},
+                    {"SV005","Đỗ Minh Tuấn","Nam","2004-09-12","CNTT1", "4.90"},
+                    {"SV006","Ngô Thị Mai","Nữ","2005-05-18","CNTT2", "5.50"},
+                    {"SV009","Nguyễn Ngọc Diệp","Nữ","2007-09-24","CNTT2", "9.00"},
+                    {"SV010","Vũ Đức Long","Nam","2005-12-07","QTKD1", "8.00"}
+                };
+                String sql = "INSERT INTO students(student_code,full_name,gender,birth_date,class_id,average_score) VALUES(?,?,?,?,?,?)";
+                try (PreparedStatement p = c.prepareStatement(sql)) {
+                    for (Object[] r : rows) {
+                        p.setString(1,(String)r[0]); p.setString(2,(String)r[1]); p.setString(3,(String)r[2]);
+                        p.setString(4,(String)r[3]); p.setInt(5,classId(c,(String)r[4])); p.setDouble(6,Double.parseDouble((String)r[5])); p.addBatch();
+                    }
+                    p.executeBatch();
+                }
+            }
+        }
+    }
+    private static int count(Connection c,String table) throws SQLException {
+        try (Statement s=c.createStatement(); ResultSet r=s.executeQuery("SELECT COUNT(*) FROM " + table)) { r.next(); return r.getInt(1); }
+    }
+    private static int classId(Connection c,String code) throws SQLException {
+        try (PreparedStatement p=c.prepareStatement("SELECT id FROM classes WHERE class_code=?")) {
+            p.setString(1,code); try(ResultSet r=p.executeQuery()){ if(r.next()) return r.getInt(1); }
+        }
+        throw new SQLException("Khong tim thay lop: " + code);
+    }
+}
